@@ -6,6 +6,7 @@ on:
     paths:
       - 'versions.json'
       - '8.*/*/fpm/**'
+      - '8.4/alpine*/zts/**'
       - '8.5/trixie/zts/**'
       - '.github/workflows/php-fpm.yml'
   workflow_dispatch:
@@ -21,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: versions
-        name: Select FPM variants and the PHP 8.5 ZTS build for FrankenPHP
+        name: Select FPM and ZTS variants
         run: |
           matrix=$(jq -ce '[
             ("8.2", "8.3", "8.4", "8.5", "8.6") as $minor |
@@ -31,6 +32,11 @@ jobs:
             (first($fpm[] | select(startswith("alpine") == ($os == "alpine")))
               // error("Missing \($os) FPM for \($minor)")) as $variant |
             {version, suffix: $os, context: "\($minor)/\($variant)"}
+          ] + [
+            .["8.4"] |
+            (first(.variants[] | select(startswith("alpine") and endswith("/zts")))
+              // error("Missing Alpine ZTS for 8.4")) as $variant |
+            {version, suffix: "zts-alpine", context: "8.4/\($variant)"}
           ] + [
             {version: .["8.5"].version, suffix: "zts-trixie", context: "8.5/trixie/zts"}
           ]' versions.json)
