@@ -6,8 +6,8 @@ on:
     paths:
       - 'versions.json'
       - '8.*/*/fpm/**'
-      - '8.4/alpine*/zts/**'
-      - '8.5/trixie/zts/**'
+      - '8.*/*/zts/**'
+      - '8.6/*/cli/**'
       - '.github/workflows/php-fpm.yml'
   workflow_dispatch:
 
@@ -27,22 +27,31 @@ jobs:
           matrix=$(jq -ce '[
             ("8.2", "8.3", "8.4", "8.5", "8.6") as $minor |
             .[$minor] |
-            (.variants | map(select(endswith("/fpm")))) as $fpm |
+            .version as $version |
             ("debian", "alpine") as $os |
-            (first($fpm[] | select(startswith("alpine") == ($os == "alpine")))
-              // error("Missing \($os) FPM for \($minor)")) as $variant |
-            {version, suffix: $os, context: "\($minor)/\($variant)"}
-          ] + [
-            .["8.4"] |
-            (first(.variants[] | select(startswith("alpine") and endswith("/zts")))
-              // error("Missing Alpine ZTS for 8.4")) as $variant |
-            {version, suffix: "zts-alpine", context: "8.4/\($variant)"}
-          ] + [
-            {version: .["8.5"].version, suffix: "zts-trixie", context: "8.5/trixie/zts"}
+            [.variants[] | select(startswith("alpine") == ($os == "alpine"))] as $variants |
+
+            # PHP 8.6 ships ZTS as the default CLI alongside a separate NTS build.
+            (if $minor == "8.6" then "cli" else "zts" end) as $zts |
+            (first($variants[] | select(endswith("/fpm"))) // error("Missing FPM for \($minor) \($os)")) as $fpm |
+            [$variants[] | select(endswith("/\($zts)"))] as $builds |
+            if $builds == [] then error("Missing ZTS for \($minor) \($os)") else
+              {variant: $fpm, suffixes: [$os]},
+              ($builds[] as $variant |
+                {variant: $variant, suffixes: [
+                  "zts-\($variant | split("/")[0])",
+                  if $variant == $builds[0] then "zts-\($os)" else empty end
+                ]})
+            end |
+            {
+              context: "\($minor)/\(.variant)",
+              tags: (.suffixes | map("type=raw,value=\($version)-\(.)") | join("\n"))
+            }
           ]' versions.json)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   build:
+    name: Build ${{ matrix.context }}
     needs: prepare
     strategy:
       fail-fast: false
@@ -59,7 +68,7 @@ jobs:
       output: image
       push: ${{ github.ref == 'refs/heads/master' }}
       meta-images: ghcr.io/${{ github.repository }}
-      meta-tags: type=raw,value=${{ matrix.version }}-${{ matrix.suffix }}
+      meta-tags: ${{ matrix.tags }}
     secrets:
       registry-auths: |
         - registry: ghcr.io
