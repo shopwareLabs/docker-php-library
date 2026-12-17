@@ -1,4 +1,4 @@
-name: Build PHP-FPM
+name: Build PHP-FPM and PHP ZTS
 
 on:
   push:
@@ -6,6 +6,7 @@ on:
     paths:
       - 'versions.json'
       - '8.*/*/fpm/**'
+      - '8.5/trixie/zts/**'
       - '.github/workflows/php-fpm.yml'
   workflow_dispatch:
 
@@ -20,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: versions
-        name: Select the default Debian and Alpine FPM variants for each PHP version
+        name: Select FPM variants and the PHP 8.5 ZTS build for FrankenPHP
         run: |
           matrix=$(jq -ce '[
             ("8.2", "8.3", "8.4", "8.5", "8.6") as $minor |
@@ -29,7 +30,9 @@ jobs:
             ("debian", "alpine") as $os |
             (first($fpm[] | select(startswith("alpine") == ($os == "alpine")))
               // error("Missing \($os) FPM for \($minor)")) as $variant |
-            {version, os: $os, context: "\($minor)/\($variant)"}
+            {version, suffix: $os, context: "\($minor)/\($variant)"}
+          ] + [
+            {version: .["8.5"].version, suffix: "zts-trixie", context: "8.5/trixie/zts"}
           ]' versions.json)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
@@ -50,7 +53,7 @@ jobs:
       output: image
       push: ${{ github.ref == 'refs/heads/master' }}
       meta-images: ghcr.io/${{ github.repository }}
-      meta-tags: type=raw,value=${{ matrix.version }}-${{ matrix.os }}
+      meta-tags: type=raw,value=${{ matrix.version }}-${{ matrix.suffix }}
     secrets:
       registry-auths: |
         - registry: ghcr.io
