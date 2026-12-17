@@ -1,0 +1,55 @@
+name: Build PHP-FPM
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'versions.json'
+      - '8.*/alpine*/fpm/**'
+      - '.github/workflows/php-fpm.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.versions.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: versions
+        name: Select the default Alpine FPM variant for each PHP version
+        run: |
+          matrix=$(jq -ce '[
+            ("8.2", "8.3", "8.4", "8.5", "8.6") as $minor |
+            .[$minor] |
+            (first(.variants[] | select(test("^alpine[^/]+/fpm$"))) // error("Missing FPM for \($minor)")) as $variant |
+            {version, context: "\($minor)/\($variant)"}
+          ]' versions.json)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    uses: docker/github-builder/.github/workflows/build.yml@v1
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    with:
+      context: ${{ matrix.context }}
+      platforms: linux/amd64,linux/arm64
+      output: image
+      push: ${{ github.ref == 'refs/heads/master' }}
+      meta-images: ghcr.io/${{ github.repository }}
+      meta-tags: type=raw,value=${{ matrix.version }}-alpine
+    secrets:
+      registry-auths: |
+        - registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
